@@ -158,7 +158,7 @@ exports.confirmSlotPayment = async (req, res) => {
     // Confirm booking
     const updated = await db.bookings.confirmWithCode(id, accessCode);
 
-    logger.info(`Booking ${id} confirmed. Access code: ${accessCode} | Kiosk: ${booking.kiosk_id}`);
+    logger.info(`Booking ${id} confirmed. Access code generated | Kiosk: ${booking.kiosk_id}`);
 
     return res.status(200).json({
       success: true,
@@ -237,33 +237,9 @@ exports.startChargingFromBooking = async (req, res) => {
       return res.status(400).json({ error: `Booking is not unlocked yet (status: ${booking.status})` });
     }
 
-    // Create a signin session pointing to this booking's kiosk (skip payment)
-    const { supabase } = require('../config/supabaseClient');
-    const sessionId = `BOOKING-${booking.id.replace(/-/g, '').substring(0, 16)}`;
-
-    // Insert directly into signin_sessions with 'charging' status (bypasses payment)
-    const { error: sessionErr } = await supabase
-      .from('signin_sessions')
-      .upsert({
-        session_id:      sessionId,
-        user_id:         userId,
-        kiosk_id:        booking.kiosk_id,
-        vehicle_type:    'booked',
-        requested_energy: booking.target_energy_kwh,
-        estimated_amount: booking.estimated_amount,
-        status:          'charging'
-      }, { onConflict: 'session_id' });
-
-    if (sessionErr) throw sessionErr;
-
-    // Create charging_session record
-    await db.chargingSessions.create({
-      sessionId,
-      sessionType: 'signin',
-      kioskId:     booking.kiosk_id,
-      startTime:   new Date().toISOString(),
-      status:      'active'
-    });
+    // Create or retrieve the signin & charging session records (skip payment)
+    const { ensureBookingChargingSession } = require('../services/bookingSessionService');
+    const { sessionId } = await ensureBookingChargingSession(booking);
 
     // Send MQTT start_charging command
     const mqttService = require('../services/mqttService');

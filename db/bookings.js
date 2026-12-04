@@ -165,7 +165,10 @@ async function checkOverlapForConfirm(kioskId, startTs, endTs, excludeBookingId)
 
 /**
  * Find any active booking for a kiosk at the current moment
- * (used by guest mode lock check in Task 10)
+ * Includes 'confirmed', 'active_unlocked', and 'charging' so the kiosk
+ * stays reserved throughout the booking window after code verification
+ * and during charging. Excludes 'cancelled', 'no_show', 'completed',
+ * and 'pending_payment'.
  */
 async function findActiveBookingForKiosk(kioskId, now) {
   const { data, error } = await supabase
@@ -175,10 +178,39 @@ async function findActiveBookingForKiosk(kioskId, now) {
     .in('status', ['confirmed', 'active_unlocked', 'charging'])
     .lte('arrival_time', now)
     .gte('slot_end_time', now)
+    .order('arrival_time', { ascending: true })
     .limit(1)
     .maybeSingle();
   if (error) throw error;
   return data;
+}
+
+/**
+ * Find confirmed bookings for a specific kiosk whose slot window has already passed.
+ */
+async function findExpiredConfirmedForKiosk(kioskId, now) {
+  const { data, error } = await supabase
+    .from('slot_bookings')
+    .select('id')
+    .eq('kiosk_id', kioskId)
+    .eq('status', 'confirmed')
+    .lt('slot_end_time', now);
+  if (error) throw error;
+  return data || [];
+}
+
+/**
+ * Find unlocked/charging bookings for a specific kiosk whose slot window has already passed.
+ */
+async function findExpiredActiveForKiosk(kioskId, now) {
+  const { data, error } = await supabase
+    .from('slot_bookings')
+    .select('id')
+    .eq('kiosk_id', kioskId)
+    .in('status', ['active_unlocked', 'charging'])
+    .lt('slot_end_time', now);
+  if (error) throw error;
+  return data || [];
 }
 
 /**
@@ -234,6 +266,8 @@ module.exports = {
   checkOverlap,
   checkOverlapForConfirm,
   findActiveBookingForKiosk,
+  findExpiredConfirmedForKiosk,
+  findExpiredActiveForKiosk,
   confirmWithCode,
   findExpiredConfirmed,
   bulkUpdateStatus

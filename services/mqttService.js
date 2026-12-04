@@ -219,7 +219,7 @@ async function handleAccessVerify(kioskId, data) {
         const codeRecord = await db.slotAccessCodes.findByKioskAndCode(kioskId, accessCode);
 
         if (!codeRecord) {
-            logger.mqtt(`Access verify FAILED for ${kioskId}: code ${accessCode} not found`);
+            logger.mqtt(`Access verify FAILED for ${kioskId}: code not found`);
             client.publish(resultTopic, JSON.stringify({ valid: false, reason: 'Invalid access code' }), { qos: 1 });
             return;
         }
@@ -253,7 +253,7 @@ async function handleAccessVerify(kioskId, data) {
         await db.slotAccessCodes.updateStatus(codeRecord.id, 'used');
         await db.bookings.updateStatus(booking.id, 'active_unlocked');
 
-        logger.mqtt(`Access verify SUCCESS for ${kioskId}: code ${accessCode}, booking ${booking.id} → active_unlocked`);
+        logger.mqtt(`Access verify SUCCESS for ${kioskId}: booking ${booking.id} → active_unlocked`);
         client.publish(resultTopic, JSON.stringify({
             valid:       true,
             bookingId:   booking.id,

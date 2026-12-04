@@ -49,6 +49,52 @@ async function findByKioskAndCode(kioskId, accessCode) {
 }
 
 /**
+ * Find all code records (regardless of status) matching kiosk + access code,
+ * newest first, including the linked slot_bookings row.
+ */
+async function findAllByKioskAndCode(kioskId, accessCode) {
+  const { data, error } = await supabase
+    .from('slot_access_codes')
+    .select('*, slot_bookings(*)')
+    .eq('kiosk_id', kioskId)
+    .eq('access_code', accessCode)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+/**
+ * Atomically mark an access code 'used' only if it is currently 'unused'.
+ * Returns the updated row, or null if it was already used/expired.
+ */
+async function markUsedIfUnused(id) {
+  const { data, error } = await supabase
+    .from('slot_access_codes')
+    .update({ status: 'used' })
+    .eq('id', id)
+    .eq('status', 'unused')
+    .select()
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Expire all unused access codes belonging to the given booking IDs.
+ */
+async function expireByBookingIds(bookingIds) {
+  if (!bookingIds || bookingIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('slot_access_codes')
+    .update({ status: 'expired' })
+    .in('booking_id', bookingIds)
+    .eq('status', 'unused')
+    .select();
+  if (error) throw error;
+  return data || [];
+}
+
+/**
  * Check if any UNUSED code exists for this kiosk with this code value
  */
 async function codeExistsForKiosk(kioskId, accessCode) {
@@ -96,7 +142,10 @@ module.exports = {
   create,
   findByBookingId,
   findByKioskAndCode,
+  findAllByKioskAndCode,
   codeExistsForKiosk,
   updateStatus,
-  expireOldCodes
+  markUsedIfUnused,
+  expireOldCodes,
+  expireByBookingIds
 };
